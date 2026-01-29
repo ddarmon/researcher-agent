@@ -1,0 +1,64 @@
+{
+  "name": "atlassian",
+  "type": "mcp-remote",
+  "description": "Atlassian Jira, Confluence, and Compass integration",
+  "version": "1.0",
+  "config": {
+    "url": "https://mcp.atlassian.com/v1/mcp",
+    "protocol": "json-rpc",
+    "auth": {
+      "type": "oauth",
+      "env_var": "ATLASSIAN_OAUTH_TOKEN",
+      "scopes": [
+        "read:jira:user",
+        "read:jira:issue.changelog",
+        "read:jira:issue:searchable.jql",
+        "read:confluence:page",
+        "read:compass:component"
+      ]
+    }
+  },
+  "tools": [
+    {
+      "name": "search_jira",
+      "description": "Search Jira issues using JQL",
+      "params": {
+        "jql": "JQL query string",
+        "max_results": "Maximum results to return (default: 50)"
+      }
+    },
+    {
+      "name": "read_confluence",
+      "description": "Read Confluence pages and spaces",
+      "params": {
+        "space_key": "Confluence space key",
+        "page_id": "Confluence page ID"
+      }
+    },
+    {
+      "name": "query_compass",
+      "description": "Query Compass components",
+      "params": {
+        "component_type": "Type of component to search",
+        "query": "Component search query"
+      }
+    },
+    {
+      "name": "get_issue_details",
+      "description": "Get detailed information about a Jira issue",
+      "params": {
+        "issue_key": "Issue key (e.g., PROJ-123)"
+      }
+    }
+  ],
+  "capabilities": [
+    "jira_search",
+    "jira_issues",
+    "confluence_read",
+    "compass_query"
+  ],
+  "rate_limit": {
+    "requests_per_minute": 300,
+    "burst_size": 100
+  }
+}

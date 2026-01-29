@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""
+Initialize Research Session - Sets up environment and validates configuration.
+Checks required environment variables and data source availability.
+"""
+
+import os
+import sys
+import json
+import subprocess
+from pathlib import Path
+
+
+def check_environment_variables():
+    """Verify required environment variables are set."""
+    required_vars = ["AI_AGENT"]
+    optional_vars = [
+        "CURSOR_API_KEY",
+        "GITHUB_TOKEN",
+        "GITHUB_ORG",
+        "ATLASSIAN_OAUTH_TOKEN"
+    ]
+
+    print("Checking environment variables...")
+    missing_required = []
+
+    for var in required_vars:
+        if not os.getenv(var):
+            missing_required.append(var)
+        else:
+            print(f"✓ {var} set")
+
+    if missing_required:
+        print(f"\n❌ Missing required variables: {', '.join(missing_required)}")
+        return False
+
+    print("\nOptional variables:")
+    for var in optional_vars:
+        if os.getenv(var):
+            print(f"✓ {var} set")
+        else:
+            print(f"○ {var} not set")
+
+    return True
+
+
+def check_agent_availability():
+    """Verify selected AI agent is available."""
+    agent = os.getenv("AI_AGENT", "copilot").lower()
+    print(f"\nChecking agent availability: {agent}")
+
+    if agent == "cursor":
+        try:
+            result = subprocess.run(
+                ["cursor-agent", "--version"],
+                capture_output=True,
+                text=True,
+                timeout=5
+            )
+            if result.returncode == 0:
+                print(f"✓ Cursor CLI available: {result.stdout.strip()}")
+                return True
+        except Exception:
+            pass
+        print("❌ Cursor CLI not available")
+        return False
+
+    elif agent == "copilot":
+        try:
+            result = subprocess.run(
+                ["gh", "copilot", "--version"],
+                capture_output=True,
+                text=True,
+                timeout=5
+            )
+            if result.returncode == 0:
+                print(f"✓ GitHub Copilot CLI available: {result.stdout.strip()}")
+                return True
+        except Exception:
+            pass
+        print("❌ GitHub Copilot CLI not available")
+        return False
+
+    return False
+
+
+def check_data_sources():
+    """Verify data source configuration files."""
+    datasources_dir = Path("/research/datasources")
+    print(f"\nChecking data sources in {datasources_dir}...")
+
+    if not datasources_dir.exists():
+        print(f"⚠️  Datasources directory not found: {datasources_dir}")
+        return True  # Not fatal
+
+    datasource_files = list(datasources_dir.glob("*.json"))
+    if not datasource_files:
+        print("⚠️  No datasource configurations found")
+        return True
+
+    for ds_file in datasource_files:
+        try:
+            with open(ds_file, "r") as f:
+                config = json.load(f)
+                print(f"✓ {config.get('name', ds_file.stem)}: {config.get('description', 'No description')}")
+        except json.JSONDecodeError as e:
+            print(f"❌ Invalid JSON in {ds_file.name}: {e}")
+            return False
+        except Exception as e:
+            print(f"⚠️  Error reading {ds_file.name}: {e}")
+
+    return True
+
+
+def check_directories():
+    """Ensure required directories exist."""
+    print("\nChecking directory structure...")
+    required_dirs = [
+        "/research/state",
+        "/research/reports",
+        "/research/templates",
+        "/research/datasources",
+        "/research/.mcp"
+    ]
+
+    for dir_path in required_dirs:
+        path = Path(dir_path)
+        if path.exists():
+            print(f"✓ {dir_path}")
+        else:
+            print(f"○ Creating {dir_path}")
+            path.mkdir(parents=True, exist_ok=True)
+
+    return True
+
+
+def check_python_dependencies():
+    """Verify required Python packages."""
+    print("\nChecking Python dependencies...")
+    required_packages = [
+        ("jinja2", "Jinja2"),
+        ("git", "GitPython"),
+        ("yaml", "PyYAML")
+    ]
+
+    all_available = True
+    for module, package_name in required_packages:
+        try:
+            __import__(module)
+            print(f"✓ {package_name}")
+        except ImportError:
+            print(f"⚠️  {package_name} not installed")
+            all_available = False
+
+    return all_available
+
+
+def main():
+    """Run all initialization checks."""
+    print("=" * 60)
+    print("Research Agent Session Initialization")
+    print("=" * 60)
+
+    checks = [
+        ("Environment Variables", check_environment_variables),
+        ("Agent Availability", check_agent_availability),
+        ("Directories", check_directories),
+        ("Data Sources", check_data_sources),
+        ("Python Dependencies", check_python_dependencies),
+    ]
+
+    results = {}
+    for check_name, check_func in checks:
+        try:
+            results[check_name] = check_func()
+        except Exception as e:
+            print(f"\n❌ Error during {check_name}: {e}")
+            results[check_name] = False
+
+    print("\n" + "=" * 60)
+    print("Initialization Summary")
+    print("=" * 60)
+
+    all_critical_passed = all(results[name] for name, _ in checks[:-1])
+
+    if all_critical_passed:
+        print("✓ Ready to start research session")
+        return 0
+    else:
+        print("❌ Some checks failed. See details above.")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

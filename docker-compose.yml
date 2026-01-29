@@ -1,0 +1,65 @@
+version: '3.8'
+
+services:
+  researcher-agent:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: researcher-agent:latest
+    container_name: researcher-agent
+
+    # Interactive terminal
+    stdin_open: true
+    tty: true
+
+    # Environment variables
+    env_file: .env
+
+    # Environment overrides (uncomment to use)
+    # environment:
+    #   AI_AGENT: copilot
+    #   GITHUB_TOKEN: ${GITHUB_TOKEN}
+    #   GITHUB_ORG: ${GITHUB_ORG}
+    #   ATLASSIAN_OAUTH_TOKEN: ${ATLASSIAN_OAUTH_TOKEN}
+
+    # Volume mounts
+    volumes:
+      # Mount reports directory for access from host
+      - ./reports:/research/reports
+
+      # Mount state for inspection (optional)
+      - ./state:/research/state
+
+      # Mount custom data sources (optional)
+      # - ./custom-datasources:/research/datasources/custom
+
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 4G
+        reservations:
+          cpus: '1'
+          memory: 2G
+
+    # Keep container running for interactive use
+    command: /bin/bash
+
+    # Network settings
+    networks:
+      - researcher-network
+
+networks:
+  researcher-network:
+    driver: bridge
+
+# Example: Run autonomous research
+# services:
+#   research-task:
+#     extends: researcher-agent
+#     command:
+#       - -c
+#       - |
+#         init-research
+#         ralph-loop --max-iterations=15 "Your research question here"

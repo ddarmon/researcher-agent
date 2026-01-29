@@ -1,0 +1,45 @@
+{
+  "metadata": {
+    "report_type": "research_export",
+    "generated_at": "{{ state.generated_at }}",
+    "version": "1.0"
+  },
+  "research_session": {
+    "status": "{{ state.progress.status | default('unknown') }}",
+    "start_time": "{{ state.progress.start_time | default('') }}",
+    "end_time": "{{ state.progress.end_time | default('') }}",
+    "total_iterations": {{ state.progress.iteration | default(0) }},
+    "total_tokens": {{ state.progress.total_tokens | default(0) }}
+  },
+  "findings": [
+    {% for finding in state.progress.findings %}
+    "{{ finding }}"{{ "," if not loop.last else "" }}
+    {% endfor %}
+  ],
+  "iteration_history": [
+    {% for entry in state.history %}
+    {
+      "iteration": {{ entry.iteration }},
+      "timestamp": "{{ entry.timestamp }}",
+      "token_count": {{ entry.token_count }},
+      "response_length": {{ entry.response_length }}
+    }{{ "," if not loop.last else "" }}
+    {% endfor %}
+  ],
+  {% if state.summary %}
+  "context_summary": {
+    "iteration_range": "{{ state.summary.iteration_range }}",
+    "total_tokens_before_rotation": {{ state.summary.total_tokens }},
+    "key_findings_preserved": [
+      {% for finding in state.summary.key_findings %}
+      "{{ finding }}"{{ "," if not loop.last else "" }}
+      {% endfor %}
+    ]
+  },
+  {% endif %}
+  "summary": {
+    "total_findings": {{ state.progress.findings | length | default(0) }},
+    "average_tokens_per_iteration": {% if state.progress.iteration > 0 %}{{ state.progress.total_tokens // state.progress.iteration }}{% else %}0{% endif %},
+    "completion_percentage": {% if state.progress.status == 'completed' %}100{% else %}{{ (state.progress.iteration / 10 * 100) | int | default(0) }}{% endif %}
+  }
+}

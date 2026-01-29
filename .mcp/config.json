@@ -1,0 +1,26 @@
+{
+  "mcpServers": {
+    "atlassian": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "https://mcp.atlassian.com/v1/mcp"
+      ],
+      "env": {
+        "ATLASSIAN_OAUTH_TOKEN": "${ATLASSIAN_OAUTH_TOKEN}"
+      }
+    },
+    "github": {
+      "command": "gh",
+      "args": [
+        "api"
+      ],
+      "env": {
+        "GITHUB_TOKEN": "${GITHUB_TOKEN}"
+      }
+    }
+  },
+  "schema_version": "1.0",
+  "description": "MCP Configuration for Research Agent"
+}

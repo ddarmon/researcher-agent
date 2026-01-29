@@ -1,0 +1,107 @@
+{
+  "name": "github",
+  "type": "cli",
+  "description": "GitHub organization read-only access via GitHub CLI",
+  "version": "1.0",
+  "config": {
+    "command": "gh",
+    "auth": {
+      "type": "token",
+      "env_var": "GITHUB_TOKEN",
+      "scope": "read-only",
+      "required_scopes": [
+        "repo:read",
+        "org:read",
+        "metadata:read"
+      ]
+    },
+    "organization": "${GITHUB_ORG}",
+    "api_version": "graphql"
+  },
+  "tools": [
+    {
+      "name": "list_repos",
+      "description": "List repositories in organization",
+      "command": "gh repo list",
+      "params": {
+        "org": "Organization name",
+        "limit": "Maximum repositories to list"
+      }
+    },
+    {
+      "name": "list_issues",
+      "description": "Search issues across organization",
+      "command": "gh issue list",
+      "params": {
+        "repo": "Repository (owner/repo)",
+        "label": "Filter by label",
+        "state": "open|closed|all"
+      }
+    },
+    {
+      "name": "list_prs",
+      "description": "List pull requests",
+      "command": "gh pr list",
+      "params": {
+        "repo": "Repository (owner/repo)",
+        "state": "open|closed|all"
+      }
+    },
+    {
+      "name": "api_query",
+      "description": "Run arbitrary GraphQL API queries",
+      "command": "gh api graphql",
+      "params": {
+        "query": "GraphQL query string"
+      }
+    },
+    {
+      "name": "search_code",
+      "description": "Search code across repositories",
+      "command": "gh search code",
+      "params": {
+        "query": "Search query",
+        "repo": "Limit to repository (optional)"
+      }
+    },
+    {
+      "name": "get_repo_details",
+      "description": "Get detailed repository information",
+      "command": "gh repo view",
+      "params": {
+        "repo": "Repository (owner/repo)"
+      }
+    }
+  ],
+  "capabilities": [
+    "repo_list",
+    "issue_search",
+    "pr_search",
+    "code_search",
+    "graphql_api"
+  ],
+  "permissions": {
+    "level": "read-only",
+    "actions": [
+      "view repositories",
+      "view issues",
+      "view pull requests",
+      "search code",
+      "read metadata"
+    ],
+    "restrictions": [
+      "no write operations",
+      "no delete operations",
+      "no admin operations"
+    ]
+  },
+  "rate_limit": {
+    "rest_api": {
+      "requests_per_hour": 5000
+    },
+    "graphql_api": {
+      "rate_limit_window": "1 hour",
+      "points_per_query": 1
+    }
+  }
+}

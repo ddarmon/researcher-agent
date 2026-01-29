@@ -1,0 +1,402 @@
+#!/usr/bin/env python3
+"""
+Ralph Loop Orchestrator - Manages iterative research execution with state persistence.
+Handles token tracking, context rotation, and automated report generation.
+"""
+
+import os
+import sys
+import json
+import subprocess
+import argparse
+from datetime import datetime
+from pathlib import Path
+from typing import Optional, Dict, Any, List
+import re
+
+# Try to import git, fall back to subprocess if not available
+try:
+    from git import Repo
+except ImportError:
+    print("Warning: GitPython not available, using subprocess for git operations", file=sys.stderr)
+    Repo = None
+
+
+class ResearchState:
+    """Manages research state persistence."""
+
+    def __init__(self, state_dir: str = "/research/state"):
+        self.state_dir = Path(state_dir)
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        self.progress_file = self.state_dir / "progress.json"
+        self.history_file = self.state_dir / "history.jsonl"
+
+    def load_progress(self) -> Dict[str, Any]:
+        """Load current research progress."""
+        if self.progress_file.exists():
+            with open(self.progress_file, "r") as f:
+                return json.load(f)
+        return {
+            "iteration": 0,
+            "total_tokens": 0,
+            "status": "initialized",
+            "start_time": datetime.now().isoformat(),
+            "findings": []
+        }
+
+    def save_progress(self, progress: Dict[str, Any]):
+        """Save research progress."""
+        with open(self.progress_file, "w") as f:
+            json.dump(progress, f, indent=2)
+
+    def log_iteration(self, iteration: int, prompt: str, response: str, token_count: int):
+        """Log iteration results to history file."""
+        entry = {
+            "iteration": iteration,
+            "timestamp": datetime.now().isoformat(),
+            "prompt": prompt,
+            "response_length": len(response),
+            "token_count": token_count
+        }
+        with open(self.history_file, "a") as f:
+            f.write(json.dumps(entry) + "\n")
+
+    def get_history(self) -> List[Dict[str, Any]]:
+        """Read iteration history."""
+        history = []
+        if self.history_file.exists():
+            with open(self.history_file, "r") as f:
+                for line in f:
+                    if line.strip():
+                        history.append(json.loads(line))
+        return history
+
+
+class GitPersistence:
+    """Manages git-based state persistence."""
+
+    def __init__(self, repo_dir: str = "/research"):
+        self.repo_dir = Path(repo_dir)
+        self.repo = None
+        self._init_or_load_repo()
+
+    def _init_or_load_repo(self):
+        """Initialize or load existing git repository."""
+        try:
+            if Repo is not None:
+                self.repo = Repo(self.repo_dir)
+            else:
+                # Verify repo exists via subprocess
+                subprocess.run(
+                    ["git", "rev-parse", "--git-dir"],
+                    cwd=self.repo_dir,
+                    capture_output=True,
+                    check=True
+                )
+        except Exception:
+            # Initialize new repo
+            if Repo is not None:
+                self.repo = Repo.init(self.repo_dir)
+            else:
+                subprocess.run(
+                    ["git", "init"],
+                    cwd=self.repo_dir,
+                    capture_output=True,
+                    check=True
+                )
+
+    def commit_iteration(self, iteration: int, message: str):
+        """Commit iteration state to git."""
+        try:
+            if self.repo is not None:
+                self.repo.index.add(["state/", ".mcp/"])
+                self.repo.index.commit(f"Iteration {iteration}: {message}")
+            else:
+                subprocess.run(
+                    ["git", "add", "state/", ".mcp/"],
+                    cwd=self.repo_dir,
+                    check=True
+                )
+                subprocess.run(
+                    ["git", "commit", "-m", f"Iteration {iteration}: {message}"],
+                    cwd=self.repo_dir,
+                    capture_output=True
+                )
+        except Exception as e:
+            print(f"Warning: Failed to commit to git: {e}", file=sys.stderr)
+
+
+class RalphLoop:
+    """Main Ralph Loop orchestrator for iterative research."""
+
+    def __init__(
+        self,
+        research_prompt: str,
+        agent: str = "copilot",
+        max_iterations: int = 10,
+        token_warning: int = 70000,
+        token_limit: int = 80000
+    ):
+        self.research_prompt = research_prompt
+        self.agent = agent
+        self.max_iterations = max_iterations
+        self.token_warning = token_warning
+        self.token_limit = token_limit
+
+        self.state = ResearchState()
+        self.git = GitPersistence()
+        self.progress = self.state.load_progress()
+
+    def execute(self) -> bool:
+        """Execute the full research loop."""
+        print(f"Starting Ralph Loop - Research Agent")
+        print(f"Prompt: {self.research_prompt}")
+        print(f"Agent: {self.agent}")
+        print(f"Max iterations: {self.max_iterations}")
+        print("-" * 80)
+
+        while self.progress["iteration"] < self.max_iterations:
+            self.progress["iteration"] += 1
+            iteration = self.progress["iteration"]
+
+            print(f"\n[Iteration {iteration}/{self.max_iterations}]")
+
+            # Check token limit
+            if self.progress["total_tokens"] >= self.token_limit:
+                print(f"Token limit reached ({self.progress['total_tokens']}/{self.token_limit})")
+                print("Rotating context...")
+                self._rotate_context()
+
+            if self.progress["total_tokens"] >= self.token_warning:
+                print(f"⚠️  Token warning: {self.progress['total_tokens']}/{self.token_warning}")
+
+            # Execute iteration
+            success, response, tokens = self._execute_iteration(iteration)
+
+            if not success:
+                print(f"Iteration {iteration} failed")
+                continue
+
+            # Update state
+            self.progress["total_tokens"] += tokens
+            self.state.log_iteration(iteration, self.research_prompt, response, tokens)
+
+            # Check completion criteria
+            if self._check_completion(iteration):
+                print(f"\nResearch completed successfully after {iteration} iterations")
+                self.progress["status"] = "completed"
+                break
+
+            # Commit to git
+            self.git.commit_iteration(iteration, f"Tokens: {tokens}")
+
+        # Save final progress and generate report
+        self.progress["end_time"] = datetime.now().isoformat()
+        self.state.save_progress(self.progress)
+
+        print(f"\nFinal Statistics:")
+        print(f"  Total iterations: {self.progress['iteration']}")
+        print(f"  Total tokens: {self.progress['total_tokens']}")
+        print(f"  Status: {self.progress['status']}")
+
+        self._generate_report()
+        return True
+
+    def _execute_iteration(self, iteration: int) -> tuple[bool, str, int]:
+        """Execute a single research iteration using the agent."""
+        try:
+            # Build context from previous iterations
+            context = self._build_context(iteration)
+
+            # Build full prompt with iteration context
+            iteration_prompt = f"""
+[Research Iteration {iteration}]
+Previous findings: {len(self.progress['findings'])} key findings identified
+
+Original research request:
+{self.research_prompt}
+
+Continue researching and provide findings. Focus on new areas or deeper analysis.
+"""
+
+            # Execute via agent-wrapper
+            cmd = [
+                "python3",
+                "/research/scripts/agent-wrapper.py",
+                iteration_prompt,
+                "--agent", self.agent,
+                "--output-json"
+            ]
+
+            if context:
+                cmd.extend(["--context", context])
+
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=300
+            )
+
+            if result.returncode != 0:
+                print(f"Agent execution failed: {result.stderr}")
+                return False, "", 0
+
+            response_data = json.loads(result.stdout)
+
+            if response_data["status"] != "complete":
+                print(f"Agent error: {response_data['error']}")
+                return False, "", 0
+
+            output = response_data["output"]
+            tokens = response_data["token_count"]
+
+            print(f"Iteration output: {len(output)} characters, ~{tokens} tokens")
+
+            # Extract findings from response
+            findings = self._extract_findings(output)
+            self.progress["findings"].extend(findings)
+
+            return True, output, tokens
+
+        except subprocess.TimeoutExpired:
+            print(f"Agent execution timeout on iteration {iteration}")
+            return False, "", 0
+        except json.JSONDecodeError as e:
+            print(f"Failed to parse agent response: {e}")
+            return False, "", 0
+        except Exception as e:
+            print(f"Iteration execution error: {e}")
+            return False, "", 0
+
+    def _build_context(self, iteration: int) -> str:
+        """Build context from previous iterations."""
+        if iteration <= 1:
+            return ""
+
+        history = self.state.get_history()
+        if not history:
+            return ""
+
+        # Get previous iterations for context
+        context_lines = ["Previous Iteration Summary:"]
+        for entry in history[-2:]:  # Last 2 iterations
+            context_lines.append(f"- Iteration {entry['iteration']}: {entry['response_length']} chars processed")
+
+        context_lines.append(f"\nFindings so far: {len(self.progress['findings'])} items")
+
+        return "\n".join(context_lines)
+
+    def _extract_findings(self, response: str) -> List[str]:
+        """Extract key findings from agent response."""
+        findings = []
+
+        # Simple extraction: look for bullet points and numbered items
+        lines = response.split("\n")
+        for line in lines:
+            if line.strip().startswith(("- ", "* ", "• ")):
+                findings.append(line.strip())
+            elif re.match(r"^\d+\.", line.strip()):
+                findings.append(line.strip())
+
+        return findings[:10]  # Limit to 10 findings per iteration
+
+    def _check_completion(self, iteration: int) -> bool:
+        """Check if research objectives have been met."""
+        # Completion criteria:
+        # 1. Minimum 3 iterations completed
+        # 2. At least 5 findings identified
+        # 3. Or max iterations reached
+
+        if iteration >= self.max_iterations:
+            return True
+
+        if iteration >= 3 and len(self.progress["findings"]) >= 5:
+            return True
+
+        return False
+
+    def _rotate_context(self):
+        """Rotate context when token limit is reached."""
+        # Summarize findings and reset context
+        summary = {
+            "iteration_range": f"1-{self.progress['iteration']}",
+            "key_findings": self.progress["findings"][:20],
+            "total_tokens": self.progress["total_tokens"]
+        }
+
+        summary_file = Path("/research/state/context_summary.json")
+        with open(summary_file, "w") as f:
+            json.dump(summary, f, indent=2)
+
+        print(f"Context summary saved to {summary_file}")
+
+    def _generate_report(self):
+        """Generate markdown and JSON reports."""
+        try:
+            cmd = [
+                "/research/scripts/research-export",
+                "--format=markdown",
+                f"--output=/research/reports/research-{datetime.now().strftime('%Y%m%d-%H%M%S')}.md"
+            ]
+            subprocess.run(cmd, capture_output=True, check=True)
+            print(f"Report generated successfully")
+        except Exception as e:
+            print(f"Warning: Failed to generate report: {e}", file=sys.stderr)
+
+
+def main():
+    """CLI entry point for Ralph Loop."""
+    parser = argparse.ArgumentParser(
+        description="Ralph Loop - Iterative Research Agent Orchestrator"
+    )
+    parser.add_argument("prompt", help="Research prompt")
+    parser.add_argument(
+        "--agent",
+        default="copilot",
+        choices=["cursor", "copilot"],
+        help="AI agent to use"
+    )
+    parser.add_argument(
+        "--max-iterations",
+        type=int,
+        default=10,
+        help="Maximum iterations (default: 10)"
+    )
+    parser.add_argument(
+        "--token-warning",
+        type=int,
+        default=70000,
+        help="Token usage warning threshold"
+    )
+    parser.add_argument(
+        "--token-limit",
+        type=int,
+        default=80000,
+        help="Token usage hard limit"
+    )
+
+    args = parser.parse_args()
+
+    # Set environment variables
+    os.environ["AI_AGENT"] = args.agent
+
+    try:
+        ralph = RalphLoop(
+            research_prompt=args.prompt,
+            agent=args.agent,
+            max_iterations=args.max_iterations,
+            token_warning=args.token_warning,
+            token_limit=args.token_limit
+        )
+        ralph.execute()
+    except KeyboardInterrupt:
+        print("\nResearch interrupted by user")
+        sys.exit(130)
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

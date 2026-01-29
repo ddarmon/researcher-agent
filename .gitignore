@@ -1,0 +1,50 @@
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# State and history
+state/*.json
+state/*.jsonl
+state/*
+
+# Generated reports
+reports/*.md
+reports/*.json
+reports/*
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.pytest_cache/
+*.egg
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+
+# Temporary files
+*.tmp
+*.log
+/temp/
+/tmp/
+
+# Docker
+*.swp
+.dockerignore
+
+# Git history (internal use only)
+# .git/ should be included
